@@ -16,8 +16,8 @@ export type ActivityStats = {
   sinceBreakMin: number;
   /** Minutes with Claude since 5am. */
   todayMin: number;
-  /** Today's minutes per project, largest first. */
-  segments: { project: string; minutes: number }[];
+  /** Today's minutes per session, largest first. title = the sidebar title, else the folder name. */
+  segments: { session: string; project: string; title: string; minutes: number }[];
   /** Unix seconds of the last turn's end, or null if none logged. */
   lastActiveAt: number | null;
 };

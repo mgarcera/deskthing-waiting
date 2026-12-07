@@ -11,6 +11,8 @@ import type { ActivityStats } from "../src/shared";
  *   15 minutes of the last turn you are still in it; after that it reads 0.
  * - "Today" starts at 5am, not midnight, so a 6pm-to-4am night is one day.
  * - Gap time is credited to the session whose turn came before it.
+ * - Today's time is split per session (2026-12-07; it was per project, which
+ *   lumped every session started from ~/Downloads into one bar).
  */
 
 export const BREAK_S = 15 * 60;
@@ -19,7 +21,7 @@ const STALE_RUNNING_S = 2 * 3600; // a "start" with no "stop" this old was aband
 
 export type ActivityEvent = { t: number; session: string; project: string; e: "start" | "stop" };
 
-type Turn = { start: number; end: number; project: string };
+type Turn = { start: number; end: number; session: string; project: string };
 
 export const dayStart = (nowS: number): number => {
   const d = new Date(nowS * 1000);
@@ -38,11 +40,11 @@ const toTurns = (events: ActivityEvent[], nowS: number): Turn[] => {
     } else {
       const s = open.get(ev.session);
       open.delete(ev.session);
-      turns.push({ start: s ? s.t : ev.t, end: ev.t, project: ev.project });
+      turns.push({ start: s ? s.t : ev.t, end: ev.t, session: ev.session, project: ev.project });
     }
   }
   for (const s of open.values()) {
-    if (nowS - s.t < STALE_RUNNING_S) turns.push({ start: s.t, end: nowS, project: s.project });
+    if (nowS - s.t < STALE_RUNNING_S) turns.push({ start: s.t, end: nowS, session: s.session, project: s.project });
   }
   return turns.sort((a, b) => a.start - b.start);
 };
@@ -50,34 +52,37 @@ const toTurns = (events: ActivityEvent[], nowS: number): Turn[] => {
 export const computeActivity = (events: ActivityEvent[], nowS: number): ActivityStats => {
   const turns = toTurns(events, nowS);
   const today = dayStart(nowS);
-  const perProject = new Map<string, number>();
-  const credit = (project: string, from: number, to: number) => {
+  const perSession = new Map<string, { project: string; s: number }>();
+  const credit = (turn: Turn | null, from: number, to: number) => {
     const a = Math.max(from, today);
     const b = Math.min(to, nowS);
-    if (b > a) perProject.set(project, (perProject.get(project) ?? 0) + (b - a));
+    if (!turn || b <= a) return;
+    const cur = perSession.get(turn.session) ?? { project: turn.project, s: 0 };
+    cur.s += b - a;
+    perSession.set(turn.session, cur);
   };
 
   let stretchStart: number | null = null;
   let reach = -Infinity; // latest end so far
-  let reachProject = "";
+  let reachTurn: Turn | null = null;
   for (const turn of turns) {
     if (stretchStart === null || turn.start - reach >= BREAK_S) {
       stretchStart = turn.start;
     } else if (turn.start > reach) {
-      credit(reachProject, reach, turn.start); // a short gap: reading or thinking
+      credit(reachTurn, reach, turn.start); // a short gap: reading or thinking
     }
-    credit(turn.project, Math.max(turn.start, reach), turn.end);
+    credit(turn, Math.max(turn.start, reach), turn.end);
     if (turn.end > reach) {
       reach = turn.end;
-      reachProject = turn.project;
+      reachTurn = turn;
     }
   }
 
   const inStretch = stretchStart !== null && nowS - reach < BREAK_S;
-  if (inStretch && nowS > reach) credit(reachProject, reach, nowS);
+  if (inStretch && nowS > reach) credit(reachTurn, reach, nowS);
 
-  const segments = [...perProject.entries()]
-    .map(([project, s]) => ({ project, minutes: s / 60 }))
+  const segments = [...perSession.entries()]
+    .map(([session, v]) => ({ session, project: v.project, title: v.project, minutes: v.s / 60 }))
     .sort((a, b) => b.minutes - a.minutes);
 
   return {

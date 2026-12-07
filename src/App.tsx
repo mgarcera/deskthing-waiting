@@ -7,17 +7,18 @@ import Scene, { useTimeOfDay } from "./Scene";
 const DeskThing = createDeskThing<ToClient, ToServer>();
 
 /**
- * Time with Claude (2026-12-07, prototyped as "since a break + today"; the
- * chat display before it was dropped as redundant with the screen).
+ * Time with Claude (2026-12-07). Today's total, large, and a bar split by
+ * session. "Since a break" was tried and dropped the same night for this
+ * simpler screen; the chat display before that was dropped as redundant.
  *
- * Left: the lantern, getting sleepier the longer you go without a break
- * (lids at 1h, yawns at 2h, nodding off at 3h). It sleeps while you are on a
- * break. It still hops when a session finishes and fidgets while one asks.
- * Right: time since a break, large; today's total and a bar split by project.
- * Counting rules live in server/activity.ts.
+ * Left: the lantern. It sleeps after 15 minutes with no activity, gets sleepier
+ * as today's total grows (lids at 2h, yawns at 4h, nodding off at 6h), hops
+ * when a session finishes and fidgets while one asks.
  *
- * Controls: tap the lantern to pet it; turn the dial while it sleeps to stir
- * it. Presets and back keep their DeskThing defaults.
+ * Controls: turn the dial to step through the bar one session at a time; the
+ * caption shows that session's sidebar title and time, and the screen returns
+ * to the plain total 5 seconds after the last turn. Tap the lantern to pet it.
+ * The dial also stirs it while it sleeps.
  */
 
 const CREAM = "#FAF9F5";
@@ -30,7 +31,8 @@ const fmt = (min: number) => {
   return h ? `${h}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`;
 };
 
-const drowsiness = (min: number): 0 | 1 | 2 | 3 => (min < 60 ? 0 : min < 120 ? 1 : min < 180 ? 2 : 3);
+const drowsiness = (min: number): 0 | 1 | 2 | 3 => (min < 120 ? 0 : min < 240 ? 1 : min < 360 ? 2 : 3);
+const HIGHLIGHT_MS = 5000;
 
 const App: React.FC = () => {
   const [sessions, setSessions] = useState<WaitingSession[]>([]);
@@ -38,6 +40,8 @@ const App: React.FC = () => {
   const [hopAt, setHopAt] = useState(0);
   const [petAt, setPetAt] = useState(0);
   const [stirAt, setStirAt] = useState(0);
+  const [picked, setPicked] = useState<number | null>(null);
+  const clearPick = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seen = useRef<Set<string> | null>(null);
   const tod = useTimeOfDay();
 
@@ -63,26 +67,37 @@ const App: React.FC = () => {
     if (fresh?.reason === "done") setHopAt(performance.now());
   }, [sessions]);
 
-  const sinceBreak = stats?.sinceBreakMin ?? 0;
-  const onBreak = sinceBreak <= 0;
+  const onBreak = (stats?.sinceBreakMin ?? 0) <= 0; // 15 minutes with no activity
   const asking = sessions.some((s) => s.reason === "asking");
-  const drowsy = drowsiness(sinceBreak);
+  const today = stats?.todayMin ?? 0;
+  const segments = stats?.segments ?? [];
+  const drowsy = drowsiness(today);
+  const count = segments.length;
 
-  // The dial stirs it while it sleeps.
+  // The dial steps through the sessions; it also stirs the lantern while it sleeps.
   useEffect(() => {
     DeskThing.overrideKeys(["wheel"]);
     const onWheel = (e: WheelEvent) => {
-      if ((e.deltaY || e.deltaX) && onBreak) setStirAt(performance.now());
+      const d = e.deltaY || e.deltaX;
+      if (!d) return;
+      if (onBreak) setStirAt(performance.now());
+      if (!count) return;
+      const step = d > 0 ? 1 : -1;
+      setPicked((p) => (p === null ? (step > 0 ? 0 : count - 1) : (p + step + count) % count));
+      if (clearPick.current) clearTimeout(clearPick.current);
+      clearPick.current = setTimeout(() => setPicked(null), HIGHLIGHT_MS);
     };
     window.addEventListener("wheel", onWheel);
     return () => {
       window.removeEventListener("wheel", onWheel);
       DeskThing.restoreKeys(["wheel"]);
     };
-  }, [onBreak]);
+  }, [onBreak, count]);
+  useEffect(() => () => {
+    if (clearPick.current) clearTimeout(clearPick.current);
+  }, []);
 
-  const today = stats?.todayMin ?? 0;
-  const segments = stats?.segments ?? [];
+  const pick = picked !== null && picked < count ? segments[picked] : null;
 
   return (
     <div className="relative w-screen h-screen overflow-hidden">
@@ -116,31 +131,25 @@ const App: React.FC = () => {
         </div>
 
         <div className="flex-1 min-w-0" style={{ color: CREAM }}>
-          {onBreak ? (
-            <div className="text-7xl font-semibold leading-none">on a break</div>
-          ) : (
-            <>
-              <div className="font-semibold leading-none" style={{ fontSize: 112, letterSpacing: -2 }}>
-                {fmt(sinceBreak)}
-              </div>
-              <div className="text-3xl mt-3" style={{ color: SOFT }}>
-                without a break
-              </div>
-            </>
-          )}
-
-          <div className="text-3xl mt-12">{fmt(today)} with Claude today</div>
+          <div className="font-semibold leading-none" style={{ fontSize: 112, letterSpacing: -2 }}>
+            {fmt(today)}
+          </div>
+          <div className="text-3xl mt-3 truncate" style={{ color: pick ? CREAM : SOFT }}>
+            {pick
+              ? `${pick.title} · ${fmt(pick.minutes)}`
+              : `with Claude today, across ${count} ${count === 1 ? "session" : "sessions"}`}
+          </div>
           <div
-            className="flex mt-4 rounded-full overflow-hidden"
+            className="flex mt-6 rounded-full overflow-hidden"
             style={{ height: 14, background: "rgba(0, 0, 0, 0.18)" }}
           >
             {segments.map((seg, i) => (
               <div
-                key={seg.project}
+                key={seg.session}
                 style={{
                   width: `${today ? (seg.minutes / today) * 100 : 0}%`,
                   background: CREAM,
-                  opacity: SEGMENT_OPACITY[Math.min(i, SEGMENT_OPACITY.length - 1)],
+                  opacity: pick ? (i === picked ? 1 : 0.25) : SEGMENT_OPACITY[Math.min(i, SEGMENT_OPACITY.length - 1)],
                   marginRight: 3,
                 }}
               />

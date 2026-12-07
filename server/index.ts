@@ -45,8 +45,51 @@ const readEvents = (): ActivityEvent[] => {
   return out;
 };
 
+/**
+ * A session's sidebar title, read from its transcript: the last "custom-title"
+ * (a rename) or "ai-title" line. Cached by file size, since a transcript only grows.
+ */
+const PROJECTS = path.join(os.homedir(), ".claude", "projects");
+const titleCache = new Map<string, { size: number; title: string | null }>();
+const TITLE_RE = /"(?:customTitle|aiTitle)":"((?:[^"\\]|\\.)*)"/g;
+
+const findTranscript = (session: string): string | null => {
+  try {
+    for (const dir of fs.readdirSync(PROJECTS)) {
+      const f = path.join(PROJECTS, dir, `${session}.jsonl`);
+      if (fs.existsSync(f)) return f;
+    }
+  } catch {
+    // no projects folder
+  }
+  return null;
+};
+
+const sessionTitle = (session: string): string | null => {
+  const file = findTranscript(session);
+  if (!file) return null;
+  let size = 0;
+  try {
+    size = fs.statSync(file).size;
+  } catch {
+    return null;
+  }
+  const hit = titleCache.get(session);
+  if (hit && hit.size === size) return hit.title;
+  let title: string | null = null;
+  try {
+    const raw = fs.readFileSync(file, "utf8");
+    for (const m of raw.matchAll(TITLE_RE)) title = JSON.parse(`"${m[1]}"`);
+  } catch {
+    // unreadable: fall back to the folder name
+  }
+  titleCache.set(session, { size, title });
+  return title;
+};
+
 const pushActivity = (force = false) => {
   const stats = computeActivity(readEvents(), Date.now() / 1000);
+  for (const seg of stats.segments) seg.title = sessionTitle(seg.session) ?? seg.project;
   const key = JSON.stringify(stats);
   if (!force && key === lastActivity) return;
   lastActivity = key;
