@@ -96,9 +96,6 @@ def main():
         "reason": reason,
         "summary": plain(summary),
         "since": int(time.time()),
-        # Where the device sends a reply. Set by Claude Code for every session
-        # with cross-session messaging on (desktop sessions included).
-        "socket": os.environ.get("CLAUDE_CODE_MESSAGING_SOCKET", ""),
     }
     os.makedirs(DIR, exist_ok=True)
     tmp = path + ".tmp"
