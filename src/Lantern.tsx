@@ -14,6 +14,8 @@ import React, { useEffect, useState } from "react";
  *   pet     tapped: squish, happy eyes, a heart floats up
  *   stir    dial turned while asleep: one eye opens, a wobble
  *   yawn    after midnight, now and then while awake
+ *   drowsy  time without a break (2026-12-07): 1 = lids lower (1h),
+ *           2 = droopy and yawning (2h), 3 = nodding off (3h)
  * The antenna light is always fully opaque, no halo (2026-12-07).
  *
  * One clock drives everything, ticking only while something moves. Blink is a
@@ -42,6 +44,8 @@ type Props = {
   stirAt?: number;
   /** After midnight: yawns now and then while awake. */
   late?: boolean;
+  /** 0-3, from time without a break: lids lower, yawns, nods off. */
+  drowsy?: 0 | 1 | 2 | 3;
   size?: number;
 };
 
@@ -55,6 +59,7 @@ const Lantern: React.FC<Props> = ({
   petAt,
   stirAt,
   late = false,
+  drowsy = 0,
   size = 230,
 }) => {
   const [now, setNow] = useState(() => performance.now());
@@ -70,6 +75,7 @@ const Lantern: React.FC<Props> = ({
     talking ||
     (asking && !asleep) ||
     asleep ||
+    drowsy >= 3 ||
     hopE < HAPPY_S ||
     petE < PET_S ||
     stirE < STIR_S ||
@@ -102,9 +108,10 @@ const Lantern: React.FC<Props> = ({
     return () => clearTimeout(timer);
   }, [asleep]);
 
-  // After midnight, a yawn every 20 to 40 seconds while awake.
+  // A yawn every 20 to 40 seconds while awake, after midnight or once drowsy.
+  const yawny = (late || drowsy >= 2) && !asleep;
   useEffect(() => {
-    if (!late || asleep) return;
+    if (!yawny) return;
     let timer: ReturnType<typeof setTimeout>;
     const schedule = () => {
       timer = setTimeout(() => {
@@ -114,7 +121,7 @@ const Lantern: React.FC<Props> = ({
     };
     schedule();
     return () => clearTimeout(timer);
-  }, [late, asleep]);
+  }, [yawny]);
 
   const s = now / 1000;
   let dx = 0;
@@ -125,6 +132,7 @@ const Lantern: React.FC<Props> = ({
   let eyes: "open" | "shut" | "happy" | "one" = "open";
   let mouth: "line" | "open" | "smile" | "yawn" = "line";
   let look = 0;
+  const lid = asleep ? 0 : [0, 7, 11, 14][drowsy];
 
   if (talking) {
     dy = Math.sin(s * 14) * 3;
@@ -146,6 +154,10 @@ const Lantern: React.FC<Props> = ({
     }
     eyes = "happy";
     if (!talking) mouth = "smile";
+  }
+  if (drowsy >= 3 && !asleep) {
+    const c = s % 5;
+    if (c < 1.6) rot = Math.sin((c / 1.6) * Math.PI) * 10; // nodding off
   }
   if (asleep) {
     eyes = "shut";
@@ -185,8 +197,8 @@ const Lantern: React.FC<Props> = ({
 
         {eyes === "open" && (
           <>
-            <rect x="58" y={92 + look} width="14" height="22" rx="7" fill={CREAM} />
-            <rect x="98" y={92 + look} width="14" height="22" rx="7" fill={CREAM} />
+            <rect x="58" y={92 + look + lid} width="14" height={22 - lid} rx={Math.min(7, (22 - lid) / 2)} fill={CREAM} />
+            <rect x="98" y={92 + look + lid} width="14" height={22 - lid} rx={Math.min(7, (22 - lid) / 2)} fill={CREAM} />
           </>
         )}
         {eyes === "shut" && (

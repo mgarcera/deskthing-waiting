@@ -1,232 +1,151 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createDeskThing } from "@deskthing/client";
-import type { ToClient, ToServer, WaitingSession } from "./shared";
+import type { ActivityStats, ToClient, ToServer, WaitingSession } from "./shared";
 import Lantern from "./Lantern";
 import Scene, { useTimeOfDay } from "./Scene";
 
 const DeskThing = createDeskThing<ToClient, ToServer>();
 
 /**
- * Companion layout (picked 2026-12-07, version "1 · mascot and chat only"):
- * the lantern on the clay background, a speech bubble with the session's last
- * message, nothing else on screen. No project name, count or age: the antenna
- * light carries asking vs finished.
+ * Time with Claude (2026-12-07, prototyped as "since a break + today"; the
+ * chat display before it was dropped as redundant with the screen).
  *
- * Controls (2026-12-07): turning the dial scrolls the message, pressing the
- * dial goes to the next session (wrapping). Tapping the lantern pets it,
- * tapping the bubble replays the speech, and turning the dial while it sleeps
- * makes it stir. A newly finished session makes it hop before it talks. The
- * backdrop follows the clock (Scene.tsx); after midnight it yawns.
- * Presets and back keep their DeskThing defaults, so leaving the app works.
+ * Left: the lantern, getting sleepier the longer you go without a break
+ * (lids at 1h, yawns at 2h, nodding off at 3h). It sleeps while you are on a
+ * break. It still hops when a session finishes and fidgets while one asks.
+ * Right: time since a break, large; today's total and a bar split by project.
+ * Counting rules live in server/activity.ts.
  *
- * The lantern types the message out once when a session comes into view, then
- * rests and blinks. Long messages type faster so the speech ends in about four
- * seconds. With nothing waiting it sleeps, no bubble.
+ * Controls: tap the lantern to pet it; turn the dial while it sleeps to stir
+ * it. Presets and back keep their DeskThing defaults.
  */
 
-const BUBBLE = "#FAF9F5";
-const TICK_MS = 45;
-const SPEECH_TICKS = 90; // ~4 s of talking, whatever the length
-const SCROLL_STEP = 70;
-const HOP_MS = 700; // speech waits for the hop to land
+const CREAM = "#FAF9F5";
+const SOFT = "rgba(250, 249, 245, 0.75)";
+const SEGMENT_OPACITY = [1, 0.7, 0.5, 0.35, 0.25];
+
+const fmt = (min: number) => {
+  const m = Math.floor(min);
+  const h = Math.floor(m / 60);
+  return h ? `${h}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`;
+};
+
+const drowsiness = (min: number): 0 | 1 | 2 | 3 => (min < 60 ? 0 : min < 120 ? 1 : min < 180 ? 2 : 3);
 
 const App: React.FC = () => {
   const [sessions, setSessions] = useState<WaitingSession[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [shown, setShown] = useState(0);
-  const [replay, setReplay] = useState(0);
-  const [moreBelow, setMoreBelow] = useState(false);
+  const [stats, setStats] = useState<ActivityStats | null>(null);
   const [hopAt, setHopAt] = useState(0);
   const [petAt, setPetAt] = useState(0);
   const [stirAt, setStirAt] = useState(0);
-  const bubbleRef = useRef<HTMLDivElement>(null);
   const seen = useRef<Set<string> | null>(null);
   const tod = useTimeOfDay();
 
   useEffect(() => {
-    const off = DeskThing.on("sessions", (data) =>
-      setSessions(data.payload ?? []),
-    );
+    const offS = DeskThing.on("sessions", (data) => setSessions(data.payload ?? []));
+    const offA = DeskThing.on("activity", (data) => data.payload && setStats(data.payload));
     DeskThing.send({ type: "get", request: "sessions" });
-    return () => off();
+    return () => {
+      offS();
+      offA();
+    };
   }, []);
 
-  const found = sessions.findIndex((s) => s.session === selectedId);
-  const index = found >= 0 ? found : 0;
-  const current = sessions[index];
-  const text = current?.summary || (current ? "Done. Your turn." : "");
-  // Replays when a different session comes up or the same one says something new.
-  const speechKey = current ? `${current.session}:${current.since}` : "";
-
-  // Messages that arrive while the app is open hop first; ones already
-  // waiting when it opened, and dial presses between sessions, don't.
+  // A session that finishes while the app is open makes the lantern hop.
   useEffect(() => {
     const keys = sessions.map((s) => `${s.session}:${s.since}`);
     if (!seen.current) {
       seen.current = new Set(keys);
       return;
     }
-    const fresh = sessions.find(
-      (s) => !seen.current!.has(`${s.session}:${s.since}`),
-    );
+    const fresh = sessions.find((s) => !seen.current!.has(`${s.session}:${s.since}`));
     keys.forEach((k) => seen.current!.add(k));
-    if (fresh) {
-      setSelectedId(fresh.session);
-      if (fresh.reason === "done") setHopAt(performance.now());
-    }
+    if (fresh?.reason === "done") setHopAt(performance.now());
   }, [sessions]);
 
-  useEffect(() => {
-    setShown(0);
-    if (bubbleRef.current) bubbleRef.current.scrollTop = 0;
-    if (!text) return;
-    const step = Math.max(2, Math.ceil(text.length / SPEECH_TICKS));
-    let iv: ReturnType<typeof setInterval>;
-    const hopping = performance.now() - hopAt < HOP_MS;
-    const start = setTimeout(
-      () => {
-        iv = setInterval(() => {
-          setShown((n) => {
-            const next = Math.min(n + step, text.length);
-            if (next >= text.length) clearInterval(iv);
-            return next;
-          });
-        }, TICK_MS);
-      },
-      hopping ? HOP_MS : 0,
-    );
-    return () => {
-      clearTimeout(start);
-      clearInterval(iv);
-    };
-  }, [speechKey, text, replay, hopAt]);
+  const sinceBreak = stats?.sinceBreakMin ?? 0;
+  const onBreak = sinceBreak <= 0;
+  const asking = sessions.some((s) => s.reason === "asking");
+  const drowsy = drowsiness(sinceBreak);
 
-  const updateMore = () => {
-    const el = bubbleRef.current;
-    setMoreBelow(!!el && el.scrollTop + el.clientHeight < el.scrollHeight - 4);
-  };
-  useEffect(updateMore, [shown]);
-
-  // Dial turn scrolls, dial press (Enter) goes to the next session.
+  // The dial stirs it while it sleeps.
   useEffect(() => {
-    DeskThing.overrideKeys(["wheel", "Enter"]);
+    DeskThing.overrideKeys(["wheel"]);
     const onWheel = (e: WheelEvent) => {
-      const d = e.deltaY || e.deltaX;
-      if (!d) return;
-      if (!sessions.length) {
-        setStirAt(performance.now());
-        return;
-      }
-      const el = bubbleRef.current;
-      if (!el) return;
-      el.scrollTop += d > 0 ? SCROLL_STEP : -SCROLL_STEP;
-      updateMore();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code !== "Enter" || !sessions.length) return;
-      setSelectedId(sessions[(index + 1) % sessions.length].session);
+      if ((e.deltaY || e.deltaX) && onBreak) setStirAt(performance.now());
     };
     window.addEventListener("wheel", onWheel);
-    window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("wheel", onWheel);
-      window.removeEventListener("keydown", onKey);
-      DeskThing.restoreKeys(["wheel", "Enter"]);
+      DeskThing.restoreKeys(["wheel"]);
     };
-  }, [sessions, index]);
+  }, [onBreak]);
 
-  if (!current) {
-    return (
-      <div className="relative w-screen h-screen overflow-hidden">
-        <Scene tod={tod} />
-        <div
-          className="absolute inset-0 flex items-center justify-center pt-16"
-          onClick={() => setPetAt(performance.now())}
-        >
-          <Lantern
-            talking={false}
-            asking={false}
-            asleep
-            petAt={petAt}
-            stirAt={stirAt}
-            size={230}
-          />
-        </div>
-        <span
-          className="absolute z-float text-4xl font-semibold"
-          style={{ color: "#FAF9F5", left: 470, top: 170 }}
-        >
-          z
-        </span>
-        <span
-          className="absolute z-float text-2xl font-semibold"
-          style={{
-            color: "#FAF9F5",
-            left: 494,
-            top: 140,
-            animationDelay: "1.2s",
-          }}
-        >
-          z
-        </span>
-      </div>
-    );
-  }
-
-  const talking = shown < text.length;
+  const today = stats?.todayMin ?? 0;
+  const segments = stats?.segments ?? [];
 
   return (
     <div className="relative w-screen h-screen overflow-hidden">
       <Scene tod={tod} />
-      <div className="relative w-full h-full flex items-center gap-8 px-10">
-        <div className="shrink-0" onClick={() => setPetAt(performance.now())}>
+      <div className="relative w-full h-full flex items-center gap-10 px-12">
+        <div className="relative shrink-0" onClick={() => setPetAt(performance.now())}>
           <Lantern
-            talking={talking}
-            asking={current.reason === "asking"}
+            talking={false}
+            asking={asking}
+            asleep={onBreak && !asking}
+            drowsy={drowsy}
             hopAt={hopAt}
             petAt={petAt}
+            stirAt={stirAt}
             late={tod === "late"}
             size={230}
           />
-        </div>
-        <div
-          className="relative flex-1 rounded-3xl"
-          style={{ background: BUBBLE, height: 400 }}
-          onClick={() => setReplay((r) => r + 1)}
-        >
-          <span
-            className="absolute"
-            style={{
-              left: -11,
-              top: "50%",
-              marginTop: -12,
-              width: 24,
-              height: 24,
-              background: BUBBLE,
-              transform: "rotate(45deg)",
-            }}
-          />
-          <div
-            ref={bubbleRef}
-            onScroll={updateMore}
-            className="relative h-full overflow-hidden px-8 py-7 rounded-3xl"
-          >
-            <p
-              className="text-3xl leading-snug"
-              style={{ color: "#141413", whiteSpace: "pre-line" }}
-            >
-              {text.slice(0, shown)}
-            </p>
-          </div>
-          {moreBelow && (
-            <div
-              className="absolute left-0 right-0 bottom-0 rounded-b-3xl pointer-events-none"
-              style={{
-                height: 70,
-                background: `linear-gradient(rgba(250,249,245,0), ${BUBBLE})`,
-              }}
-            />
+          {((onBreak && !asking) || drowsy >= 3) && (
+            <>
+              <span className="absolute z-float text-4xl font-semibold" style={{ color: CREAM, right: -24, top: 40 }}>
+                z
+              </span>
+              <span
+                className="absolute z-float text-2xl font-semibold"
+                style={{ color: CREAM, right: -44, top: 14, animationDelay: "1.2s" }}
+              >
+                z
+              </span>
+            </>
           )}
+        </div>
+
+        <div className="flex-1 min-w-0" style={{ color: CREAM }}>
+          {onBreak ? (
+            <div className="text-7xl font-semibold leading-none">on a break</div>
+          ) : (
+            <>
+              <div className="font-semibold leading-none" style={{ fontSize: 112, letterSpacing: -2 }}>
+                {fmt(sinceBreak)}
+              </div>
+              <div className="text-3xl mt-3" style={{ color: SOFT }}>
+                without a break
+              </div>
+            </>
+          )}
+
+          <div className="text-3xl mt-12">{fmt(today)} with Claude today</div>
+          <div
+            className="flex mt-4 rounded-full overflow-hidden"
+            style={{ height: 14, background: "rgba(0, 0, 0, 0.18)" }}
+          >
+            {segments.map((seg, i) => (
+              <div
+                key={seg.project}
+                style={{
+                  width: `${today ? (seg.minutes / today) * 100 : 0}%`,
+                  background: CREAM,
+                  opacity: SEGMENT_OPACITY[Math.min(i, SEGMENT_OPACITY.length - 1)],
+                  marginRight: 3,
+                }}
+              />
+            ))}
+          </div>
         </div>
       </div>
     </div>

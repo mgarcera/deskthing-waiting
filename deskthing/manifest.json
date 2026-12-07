@@ -2,16 +2,16 @@
   "id": "waitingonyou",
   "isWebApp": true,
   "requires": [],
-  "label": "Waiting on You",
-  "version": "0.11.7",
-  "version_code": 11.7,
+  "label": "Lantern",
+  "version": "0.12.0",
+  "version_code": 12.0,
   "compatible_server": [
     11
   ],
   "compatible_client": [
     11
   ],
-  "description": "Claude sessions waiting on you.",
+  "description": "A lantern that tracks your time with Claude Code.",
   "author": "Mason Garcera",
   "platforms": [
     "windows",

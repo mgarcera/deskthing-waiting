@@ -1,19 +1,31 @@
 // Shared between server (Mac) and client (Car Thing).
 
-/** One Claude session that is waiting on Mason. Written by ~/.claude/hooks/waiting-status.py. */
+/** One Claude session that is waiting on Mason. Written by hook/waiting-status.py. */
 export type WaitingSession = {
   session: string;
   project: string;
-  cwd: string;
   /** "done": the turn ended. "asking": Claude raised a notification (permission, idle prompt). */
   reason: "done" | "asking";
-  summary: string;
   /** Unix seconds when it started waiting. */
   since: number;
 };
 
-/** Server -> client: the full list, newest first. */
-export type ToClient = { type: "sessions"; payload: WaitingSession[]; request?: string };
+/** Time with Claude, computed by server/activity.ts from ~/.claude/activity.jsonl. */
+export type ActivityStats = {
+  /** Minutes in the current unbroken stretch; 0 when on a break. */
+  sinceBreakMin: number;
+  /** Minutes with Claude since 5am. */
+  todayMin: number;
+  /** Today's minutes per project, largest first. */
+  segments: { project: string; minutes: number }[];
+  /** Unix seconds of the last turn's end, or null if none logged. */
+  lastActiveAt: number | null;
+};
 
-/** Client -> server: ask for the list (on load). */
+/** Server -> client. */
+export type ToClient =
+  | { type: "sessions"; payload: WaitingSession[]; request?: string }
+  | { type: "activity"; payload: ActivityStats; request?: string };
+
+/** Client -> server: ask for the current state (on load). */
 export type ToServer = { type: "get"; request: "sessions"; payload?: undefined };

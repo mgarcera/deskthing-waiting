@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ToClient, ToServer, WaitingSession } from "../src/shared";
+import { computeActivity, type ActivityEvent } from "./activity";
 
 const DeskThing = createDeskThing<ToServer, ToClient>();
 
@@ -20,6 +21,37 @@ let watcher: fs.FSWatcher | null = null;
 let pollStop: (() => void) | null = null;
 let debounce: NodeJS.Timeout | null = null;
 let lastSent = "";
+let lastActivity = "";
+
+/** Turn log the hook appends to; see server/activity.ts for how it is counted. */
+const LOG = path.join(os.homedir(), ".claude", "activity.jsonl");
+
+const readEvents = (): ActivityEvent[] => {
+  let raw = "";
+  try {
+    raw = fs.readFileSync(LOG, "utf8");
+  } catch {
+    return [];
+  }
+  const out: ActivityEvent[] = [];
+  for (const line of raw.split("\n")) {
+    if (!line) continue;
+    try {
+      out.push(JSON.parse(line) as ActivityEvent);
+    } catch {
+      // a half-written last line: the next read gets it
+    }
+  }
+  return out;
+};
+
+const pushActivity = (force = false) => {
+  const stats = computeActivity(readEvents(), Date.now() / 1000);
+  const key = JSON.stringify(stats);
+  if (!force && key === lastActivity) return;
+  lastActivity = key;
+  DeskThing.send({ type: "activity", payload: stats });
+};
 
 const readSessions = (): WaitingSession[] => {
   let names: string[] = [];
@@ -49,9 +81,14 @@ const push = (force = false) => {
   DeskThing.send({ type: "sessions", payload: sessions });
 };
 
+const pushAll = (force = false) => {
+  push(force);
+  pushActivity(force);
+};
+
 const schedulePush = () => {
   if (debounce) clearTimeout(debounce);
-  debounce = setTimeout(() => push(), 150);
+  debounce = setTimeout(() => pushAll(), 150);
 };
 
 const start = async () => {
@@ -61,9 +98,9 @@ const start = async () => {
   } catch (err) {
     console.warn(`Could not watch ${DIR}: ${String(err)}`);
   }
-  // Backstop: fs.watch can miss events, and staleness needs a clock anyway.
-  pollStop = DeskThing.setInterval(async () => push(), 30_000);
-  push(true);
+  // Backstop for missed watch events, and the clock for the minute counters.
+  pollStop = DeskThing.setInterval(async () => pushAll(), 15_000);
+  pushAll(true);
 };
 
 const stop = async () => {
@@ -75,7 +112,7 @@ const stop = async () => {
 };
 
 DeskThing.on("get", (data) => {
-  if (data.request === "sessions") push(true);
+  if (data.request === "sessions") pushAll(true);
 });
 
 DeskThing.on(DESKTHING_EVENTS.START, start);

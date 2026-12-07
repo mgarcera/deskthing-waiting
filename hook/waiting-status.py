@@ -1,64 +1,45 @@
 #!/usr/bin/env python3
-"""Keeps ~/.claude/waiting/ in step with which Claude sessions are waiting on Mason.
+"""Feeds the DeskThing companion (~/Downloads/deskthing-waiting) from Claude Code hooks.
 
-Read by the DeskThing "waiting on you" app (~/Downloads/deskthing-waiting).
-One JSON file per session id. Wired in ~/.claude/settings.json:
-  Stop, Notification     -> write the file (session is waiting on you)
-  UserPromptSubmit,
-  SessionEnd             -> delete it (you answered, or it closed)
-Never blocks Claude: every failure exits 0 silently.
+Two outputs, both local to this Mac:
+
+1. ~/.claude/activity.jsonl: one line per turn boundary, for time-with-Claude.
+     UserPromptSubmit -> {"t", "session", "project", "e": "start"}
+     Stop             -> {"t", "session", "project", "e": "stop"}
+   The server turns these into "since a break" and "today" (server/activity.ts).
+
+2. ~/.claude/waiting/<session>.json: which sessions are waiting, for the
+   lantern's moods (hop when one finishes, fidget when one is asking).
+     Stop, Notification     -> write it
+     UserPromptSubmit,
+     SessionEnd             -> delete it
+   It no longer carries the message text: the chat display was dropped on
+   2026-12-07 ("redundant when I'm looking at my screen already").
+
+Wired in ~/.claude/settings.json for Stop, Notification, UserPromptSubmit and
+SessionEnd. Never blocks Claude: every failure exits 0 silently.
 """
 import json
 import os
-import re
 import sys
 import time
 
 DIR = os.path.expanduser("~/.claude/waiting")
+LOG = os.path.expanduser("~/.claude/activity.jsonl")
+LOG_MAX_BYTES = 1_000_000  # past this, keep only the last 3 days
+KEEP_S = 3 * 24 * 3600
 
 
-def last_assistant_text(transcript_path):
-    """Text of the last assistant message in the session transcript."""
-    try:
-        with open(transcript_path, "rb") as f:
-            f.seek(0, 2)
-            f.seek(max(0, f.tell() - 200_000))
-            lines = f.read().decode("utf-8", "ignore").splitlines()
-    except OSError:
-        return ""
-    for line in reversed(lines):
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue
-        if entry.get("type") != "assistant":
-            continue
-        content = (entry.get("message") or {}).get("content") or []
-        if isinstance(content, str):
-            content = [{"type": "text", "text": content}]
-        texts = [c.get("text", "") for c in content if c.get("type") == "text"]
-        text = "\n\n".join(t.strip() for t in texts if t.strip())
-        if text:
-            return text
-    return ""
-
-
-MAX_CHARS = 2000  # the device scrolls with the dial, so keep most of the message
-
-
-def plain(text):
-    """Markdown to readable plain text for a small screen, keeping line breaks."""
-    lines = []
-    for line in str(text).splitlines():
-        line = re.sub(r"^\s*#+\s*", "", line)          # headings
-        line = re.sub(r"^\s*[-*]\s+\[[ xX]\]\s*", "- ", line)  # checkboxes
-        line = re.sub(r"\*\*|__|`", "", line)            # bold, code ticks
-        line = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", line)  # [label](link)
-        lines.append(" ".join(line.split()))
-    out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
-    if len(out) > MAX_CHARS:
-        out = out[:MAX_CHARS].rstrip() + "…"
-    return out
+def log_turn(sid, project, kind, now):
+    with open(LOG, "a") as f:
+        f.write(json.dumps({"t": now, "session": sid, "project": project, "e": kind}) + "\n")
+    if os.path.getsize(LOG) > LOG_MAX_BYTES:
+        with open(LOG) as f:
+            keep = [l for l in f if json.loads(l).get("t", 0) > now - KEEP_S]
+        tmp = LOG + ".tmp"
+        with open(tmp, "w") as f:
+            f.writelines(keep)
+        os.replace(tmp, LOG)
 
 
 def main():
@@ -67,7 +48,15 @@ def main():
     sid = data.get("session_id", "")
     if not sid:
         return
+    now = int(time.time())
+    cwd = data.get("cwd") or ""
+    project = os.path.basename(cwd.rstrip("/")) or "session"
     path = os.path.join(DIR, f"{sid}.json")
+
+    if event == "UserPromptSubmit":
+        log_turn(sid, project, "start", now)
+    elif event == "Stop":
+        log_turn(sid, project, "stop", now)
 
     if event in ("UserPromptSubmit", "SessionEnd"):
         try:
@@ -79,23 +68,11 @@ def main():
     if event not in ("Stop", "Notification"):
         return
 
-    cwd = data.get("cwd") or ""
-    if event == "Stop":
-        summary = data.get("last_assistant_message") or last_assistant_text(
-            data.get("transcript_path", "")
-        )
-        reason = "done"
-    else:
-        summary = data.get("message", "")
-        reason = "asking"
-
     record = {
         "session": sid,
-        "project": os.path.basename(cwd.rstrip("/")) or "session",
-        "cwd": cwd,
-        "reason": reason,
-        "summary": plain(summary),
-        "since": int(time.time()),
+        "project": project,
+        "reason": "done" if event == "Stop" else "asking",
+        "since": now,
     }
     os.makedirs(DIR, exist_ok=True)
     tmp = path + ".tmp"
