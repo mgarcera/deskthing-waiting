@@ -3,8 +3,8 @@
   "isWebApp": true,
   "requires": [],
   "label": "Waiting on You",
-  "version": "0.11.1",
-  "version_code": 11.1,
+  "version": "0.11.2",
+  "version_code": 11.2,
   "compatible_server": [
     11
   ],
@@ -18,13 +18,13 @@
     "mac",
     "linux"
   ],
-  "homepage": "",
-  "repository": "",
+  "homepage": "https://github.com/mgarcera/deskthing-waiting",
+  "repository": "https://github.com/mgarcera/deskthing-waiting",
   "tags": [],
   "requiredVersions": {
     "server": ">=0.11.0",
     "client": ">=0.11.0"
   },
-  "updateUrl": "",
+  "updateUrl": "https://github.com/mgarcera/deskthing-waiting",
   "template": "base"
 }
