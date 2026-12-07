@@ -92,8 +92,21 @@ const App: React.FC = () => {
 
   if (!current) {
     return (
-      <div className="w-screen h-screen flex items-center justify-center" style={{ background: CLAY }}>
-        <Lantern talking={false} asking={false} asleep size={260} />
+      <div className="relative w-screen h-screen overflow-hidden" style={{ background: CLAY }}>
+        <svg className="absolute inset-0 cloud-drift" width="800" height="480" viewBox="0 0 600 360" aria-hidden="true">
+          <g fill="#E8977A">
+            <ellipse cx="110" cy="80" rx="54" ry="20" />
+            <ellipse cx="140" cy="68" rx="34" ry="22" />
+            <ellipse cx="460" cy="100" rx="62" ry="20" />
+            <ellipse cx="492" cy="86" rx="36" ry="22" />
+            <ellipse cx="300" cy="46" rx="40" ry="14" />
+          </g>
+        </svg>
+        <div className="absolute inset-0 flex items-center justify-center pt-16">
+          <Lantern talking={false} asking={false} asleep size={230} />
+        </div>
+        <span className="absolute z-float text-4xl font-semibold" style={{ color: "#FAF9F5", left: 470, top: 170 }}>z</span>
+        <span className="absolute z-float text-2xl font-semibold" style={{ color: "#FAF9F5", left: 494, top: 140, animationDelay: "1.2s" }}>z</span>
       </div>
     );
   }

@@ -81,7 +81,7 @@ const Lantern: React.FC<Props> = ({ talking, asking, asleep = false, size = 250 
         <g transform={`rotate(${sway.toFixed(1)} 85 60)`}>
           <line x1="85" y1="60" x2="85" y2="26" stroke={INK} strokeWidth="5" strokeLinecap="round" />
           {asking && <circle cx="85" cy="22" r="15" fill={ASK_LIGHT} opacity={glowOpacity} />}
-          <circle cx="85" cy="22" r="9" fill={asking ? ASK_LIGHT : CREAM} />
+          <circle cx="85" cy="22" r="9" fill={asking ? ASK_LIGHT : CREAM} opacity={asleep ? 0.55 : 1} />
         </g>
         <rect x="28" y="58" width="114" height="112" rx="36" fill={INK} />
         {eyesShut ? (
@@ -102,8 +102,13 @@ const Lantern: React.FC<Props> = ({ talking, asking, asleep = false, size = 250 
         ) : (
           <rect x="77" y="126" width="16" height="5" rx="2.5" fill={CREAM} />
         )}
-        <rect x="46" y="168" width="20" height="14" rx="6" fill={INK} />
-        <rect x="104" y="168" width="20" height="14" rx="6" fill={INK} />
+        {/* Asleep: no feet (2026-12-07, after three posed sleeps kept misplacing them). */}
+        {!asleep && (
+          <>
+            <rect x="46" y="168" width="20" height="14" rx="6" fill={INK} />
+            <rect x="104" y="168" width="20" height="14" rx="6" fill={INK} />
+          </>
+        )}
       </g>
     </svg>
   );

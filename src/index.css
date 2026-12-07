@@ -16,3 +16,14 @@ button:active {
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Idle scene: clouds drift slowly, a "z" floats up. Slow on purpose: this is
+   what sits on the desk when nothing is waiting. */
+@keyframes cloud-drift { from { transform: translateX(0); } to { transform: translateX(60px); } }
+@keyframes z-float {
+  0% { opacity: 0; transform: translate(0, 0); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translate(24px, -60px); }
+}
+.cloud-drift { animation: cloud-drift 30s ease-in-out infinite alternate; }
+.z-float { animation: z-float 3.6s ease-out infinite; }
