@@ -10,6 +10,7 @@ Never blocks Claude: every failure exits 0 silently.
 """
 import json
 import os
+import re
 import sys
 import time
 
@@ -17,7 +18,7 @@ DIR = os.path.expanduser("~/.claude/waiting")
 
 
 def last_assistant_text(transcript_path):
-    """Last assistant text block in the session transcript, trimmed to one line."""
+    """Text of the last assistant message in the session transcript."""
     try:
         with open(transcript_path, "rb") as f:
             f.seek(0, 2)
@@ -36,10 +37,28 @@ def last_assistant_text(transcript_path):
         if isinstance(content, str):
             content = [{"type": "text", "text": content}]
         texts = [c.get("text", "") for c in content if c.get("type") == "text"]
-        text = " ".join(t.strip() for t in texts if t.strip())
+        text = "\n\n".join(t.strip() for t in texts if t.strip())
         if text:
-            return " ".join(text.split())[:280]
+            return text
     return ""
+
+
+MAX_CHARS = 2000  # the device scrolls with the dial, so keep most of the message
+
+
+def plain(text):
+    """Markdown to readable plain text for a small screen, keeping line breaks."""
+    lines = []
+    for line in str(text).splitlines():
+        line = re.sub(r"^\s*#+\s*", "", line)          # headings
+        line = re.sub(r"^\s*[-*]\s+\[[ xX]\]\s*", "- ", line)  # checkboxes
+        line = re.sub(r"\*\*|__|`", "", line)            # bold, code ticks
+        line = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", line)  # [label](link)
+        lines.append(" ".join(line.split()))
+    out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    if len(out) > MAX_CHARS:
+        out = out[:MAX_CHARS].rstrip() + "…"
+    return out
 
 
 def main():
@@ -75,7 +94,7 @@ def main():
         "project": os.path.basename(cwd.rstrip("/")) or "session",
         "cwd": cwd,
         "reason": reason,
-        "summary": " ".join(str(summary).split())[:280],
+        "summary": plain(summary),
         "since": int(time.time()),
     }
     os.makedirs(DIR, exist_ok=True)
