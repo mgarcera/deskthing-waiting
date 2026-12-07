@@ -1,45 +1,57 @@
 import React, { useEffect, useState } from "react";
 import { createDeskThing } from "@deskthing/client";
 import type { ToClient, ToServer, WaitingSession } from "./shared";
+import Lantern from "./Lantern";
 
 const DeskThing = createDeskThing<ToClient, ToServer>();
 
 /**
- * Layout B (picked 2026-12-07 from three drawings: list, card, bars): one
- * session fills the screen, the dial flips to the next. Selection follows the
- * session id, so a new arrival doesn't move you off the one you are reading.
+ * Companion layout (picked 2026-12-07, version "1 · mascot and chat only"):
+ * the lantern on the left, a speech bubble with the session's last message on
+ * the right, nothing else on screen. No project name, count or age: the
+ * antenna light carries asking vs finished, and the dial flips sessions.
+ *
+ * The lantern types the message out once when a session comes into view (new
+ * arrival, a new message, or a dial turn), then rests and blinks. Nothing
+ * loops in the corner of your eye. With nothing waiting it sleeps, no bubble.
  * Presets and back keep their DeskThing defaults, so leaving the app works.
  */
 
-const ASKING = "#F0997B";
-
-const ago = (since: number, now: number) => {
-  const m = Math.max(0, Math.floor((now - since) / 60));
-  if (m < 1) return "just now";
-  if (m < 60) return `${m} minute${m === 1 ? "" : "s"} ago`;
-  const h = Math.floor(m / 60);
-  const rest = m % 60;
-  return rest ? `${h}h ${rest}m ago` : `${h} hour${h === 1 ? "" : "s"} ago`;
-};
+const BG = "#F0EEE6";
+const CHARS_PER_TICK = 2;
+const TICK_MS = 45;
 
 const App: React.FC = () => {
   const [sessions, setSessions] = useState<WaitingSession[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now() / 1000);
+  const [shown, setShown] = useState(0);
+  const [replay, setReplay] = useState(0);
 
   useEffect(() => {
     const off = DeskThing.on("sessions", (data) => setSessions(data.payload ?? []));
     DeskThing.send({ type: "get", request: "sessions" });
-    const tick = setInterval(() => setNow(Date.now() / 1000), 30_000);
-    return () => {
-      off();
-      clearInterval(tick);
-    };
+    return () => off();
   }, []);
 
   const found = sessions.findIndex((s) => s.session === selectedId);
   const index = found >= 0 ? found : 0;
   const current = sessions[index];
+  const text = current?.summary || (current ? "Done. Your turn." : "");
+  // Replays when a different session comes up or the same one says something new.
+  const speechKey = current ? `${current.session}:${current.since}` : "";
+
+  useEffect(() => {
+    setShown(0);
+    if (!text) return;
+    const iv = setInterval(() => {
+      setShown((n) => {
+        const next = Math.min(n + CHARS_PER_TICK, text.length);
+        if (next >= text.length) clearInterval(iv);
+        return next;
+      });
+    }, TICK_MS);
+    return () => clearInterval(iv);
+  }, [speechKey, text, replay]);
 
   // The dial: take it from DeskThing's volume default while this app is open.
   useEffect(() => {
@@ -59,45 +71,45 @@ const App: React.FC = () => {
 
   if (!current) {
     return (
-      <div className="w-screen h-screen bg-black text-neutral-500 flex items-center justify-center text-4xl">
-        Nothing waiting on you
+      <div className="w-screen h-screen flex items-center justify-center" style={{ background: BG }}>
+        <Lantern talking={false} asking={false} asleep size={260} />
       </div>
     );
   }
 
-  const asking = current.reason === "asking";
+  const talking = shown < text.length;
 
   return (
-    <div className="w-screen h-screen bg-black text-white flex flex-col px-10 py-8 overflow-hidden">
-      <div className="flex items-center justify-between">
-        <span className="text-2xl text-neutral-400">
-          {index + 1} of {sessions.length}
-        </span>
-        <span className="flex gap-3">
-          {sessions.map((s, i) => (
-            <span
-              key={s.session}
-              onClick={() => setSelectedId(s.session)}
-              className="w-3 h-3 rounded-full"
-              style={{
-                background:
-                  i === index ? (s.reason === "asking" ? ASKING : "#fff") : "#555",
-              }}
-            />
-          ))}
-        </span>
+    <div
+      className="w-screen h-screen flex items-center gap-8 px-10 overflow-hidden"
+      style={{ background: BG }}
+      onClick={() => setReplay((r) => r + 1)}
+    >
+      <div className="shrink-0">
+        <Lantern talking={talking} asking={current.reason === "asking"} size={230} />
       </div>
-
-      <div className="text-6xl font-semibold mt-8 leading-tight truncate">{current.project}</div>
-      <div className="text-3xl mt-2" style={{ color: asking ? ASKING : "#8a8a8a" }}>
-        {asking ? "asking for you" : "finished"} {ago(current.since, now)}
+      <div
+        className="relative flex-1 rounded-3xl px-8 py-7"
+        style={{ background: "#FAF9F5", border: "2px solid #D9D6CC" }}
+      >
+        <span
+          className="absolute"
+          style={{
+            left: -13,
+            top: "50%",
+            marginTop: -12,
+            width: 24,
+            height: 24,
+            background: "#FAF9F5",
+            borderLeft: "2px solid #D9D6CC",
+            borderBottom: "2px solid #D9D6CC",
+            transform: "rotate(45deg)",
+          }}
+        />
+        <p className="text-3xl leading-snug line-clamp-6" style={{ color: "#141413", minHeight: "3.5em" }}>
+          {text.slice(0, shown)}
+        </p>
       </div>
-
-      {current.summary && (
-        <div className="text-3xl text-neutral-300 mt-8 leading-snug line-clamp-5">
-          {current.summary}
-        </div>
-      )}
     </div>
   );
 };
