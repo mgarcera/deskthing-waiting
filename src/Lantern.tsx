@@ -2,9 +2,10 @@ import React, { useEffect, useState } from "react";
 
 /**
  * The lantern companion (picked 2026-12-07 from three drawn characters:
- * pebble, lantern, sprout). An original character, drawn ink body and white
- * face for the clay background (picked 2026-12-07 over cream, clay and ink
- * faces on a white body, then over clay-window and no-panel ink faces), as SVG so it stays sharp and animates without image files.
+ * pebble, lantern, sprout). An original character, drawn as an ink body with
+ * cream eyes and clay cheeks straight on it, no face panel, for the clay
+ * background (2026-12-07: white face panel first, then this "no panel" variant
+ * chosen over it). SVG, so it stays sharp and animates without image files.
  *
  * Motion is driven by props, not a loop: it talks only while `talking` is
  * true, then rests and blinks. Blink is a swap between two eye shapes, never
@@ -14,15 +15,14 @@ import React, { useEffect, useState } from "react";
 
 export const CLAY = "#D97757";
 const INK = "#141413";
-const WHITE = "#FFFFFF";
-const CREAM = "#F0EEE6";
+const CREAM = "#FAF9F5";
 const ASK_LIGHT = "#FAC775"; // orange vanished on the clay background, so asking glows yellow
 const SHADOW = "#B8613F";
 
 type Props = {
   /** Mouth moves, body bobs, antenna sways. */
   talking: boolean;
-  /** Antenna light: glowing yellow when a session is asking, white when it finished. */
+  /** Antenna light: glowing yellow when a session is asking, cream when it finished. */
   asking: boolean;
   /** Eyes closed, no blinking: nothing is waiting. */
   asleep?: boolean;
@@ -79,35 +79,31 @@ const Lantern: React.FC<Props> = ({ talking, asking, asleep = false, size = 250 
       <ellipse cx="85" cy="186" rx="44" ry="7" fill={SHADOW} />
       <g transform={`translate(0 ${bob.toFixed(1)})`}>
         <g transform={`rotate(${sway.toFixed(1)} 85 60)`}>
-          <line x1="85" y1="60" x2="85" y2="26" stroke={CREAM} strokeWidth="5" strokeLinecap="round" />
+          <line x1="85" y1="60" x2="85" y2="26" stroke={INK} strokeWidth="5" strokeLinecap="round" />
           {asking && <circle cx="85" cy="22" r="15" fill={ASK_LIGHT} opacity={glowOpacity} />}
-          <circle
-            cx="85"
-            cy="22"
-            r="9"
-            fill={asking ? ASK_LIGHT : WHITE}
-          />
+          <circle cx="85" cy="22" r="9" fill={asking ? ASK_LIGHT : CREAM} />
         </g>
         <rect x="28" y="58" width="114" height="112" rx="36" fill={INK} />
-        <rect x="44" y="78" width="82" height="62" rx="22" fill={WHITE} />
         {eyesShut ? (
           <>
-            <rect x="60" y="104" width="14" height="4" rx="2" fill={INK} />
-            <rect x="96" y="104" width="14" height="4" rx="2" fill={INK} />
+            <rect x="56" y="101" width="18" height="5" rx="2.5" fill={CREAM} />
+            <rect x="96" y="101" width="18" height="5" rx="2.5" fill={CREAM} />
           </>
         ) : (
           <>
-            <rect x="62" y="96" width="10" height="16" rx="5" fill={INK} />
-            <rect x="98" y="96" width="10" height="16" rx="5" fill={INK} />
+            <rect x="58" y="92" width="14" height="22" rx="7" fill={CREAM} />
+            <rect x="98" y="92" width="14" height="22" rx="7" fill={CREAM} />
           </>
         )}
+        <ellipse cx="50" cy="122" rx="8" ry="5" fill={CLAY} opacity="0.6" />
+        <ellipse cx="120" cy="122" rx="8" ry="5" fill={CLAY} opacity="0.6" />
         {mouthOpen ? (
-          <rect x="78" y="118" width="14" height="12" rx="6" fill={INK} />
+          <rect x="77" y="121" width="16" height="13" rx="6.5" fill={CREAM} />
         ) : (
-          <rect x="78" y="122" width="14" height="4" rx="2" fill={INK} />
+          <rect x="77" y="126" width="16" height="5" rx="2.5" fill={CREAM} />
         )}
-        <rect x="46" y="168" width="20" height="14" rx="6" fill={CREAM} />
-        <rect x="104" y="168" width="20" height="14" rx="6" fill={CREAM} />
+        <rect x="46" y="168" width="20" height="14" rx="6" fill={INK} />
+        <rect x="104" y="168" width="20" height="14" rx="6" fill={INK} />
       </g>
     </svg>
   );
