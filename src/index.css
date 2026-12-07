@@ -27,3 +27,5 @@ button:active {
 }
 .cloud-drift { animation: cloud-drift 30s ease-in-out infinite alternate; }
 .z-float { animation: z-float 3.6s ease-out infinite; }
+@keyframes twinkle { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.twinkle { animation: twinkle 2.8s ease-in-out infinite; }
