@@ -134,7 +134,18 @@ const App: React.FC = () => {
           <div className="font-semibold leading-none" style={{ fontSize: 112, letterSpacing: -2 }}>
             {fmt(today)}
           </div>
-          <div className="text-3xl mt-3 truncate" style={{ color: pick ? CREAM : SOFT }}>
+          <div
+            className="text-3xl mt-3"
+            style={{
+              color: pick ? CREAM : SOFT,
+              lineHeight: 1.25,
+              // Wraps to two lines (2026-12-07, treatment A): one line cut off most session titles.
+              display: "-webkit-box",
+              WebkitBoxOrient: "vertical",
+              WebkitLineClamp: 2,
+              overflow: "hidden",
+            }}
+          >
             {pick
               ? `${pick.title} · ${fmt(pick.minutes)}`
               : `with Claude today, across ${count} ${count === 1 ? "session" : "sessions"}`}
